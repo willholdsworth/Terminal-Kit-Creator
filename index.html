@@ -394,7 +394,7 @@ function redrawCanvas() {
     const boxWidth = boundingBox.right - boundingBox.left;
     const boxHeight = boundingBox.bottom - boundingBox.top;
 
-    const scaleFactor = Math.min(canvas.width / boxWidth, canvas.height / boxHeight);
+    const scaleFactor = Math.min(canvas.width / boxWidth, canvas.height / boxHeight) * (view === 'front' ? 0.8 : 1);
 
     const centerX = (canvas.width - boxWidth * scaleFactor) / 2;
     const centerY = (canvas.height - boxHeight * scaleFactor) / 2;
