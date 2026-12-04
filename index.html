@@ -189,8 +189,11 @@ fetch('https://api.github.com/repos/willholdsworth/Terminal-Kit-Creator/contents
                 const img = document.createElement('img');
                 img.src = file.download_url;
                 img.crossOrigin = "anonymous";
-                img.addEventListener('click', () => addElement(file.name.replace(/\.png$/i, '')));
+                const name = file.name.replace(/\.png$/i, '');
+                img.addEventListener('click', () => addElement(name));
                 imageContainer.appendChild(img);
+                getImage(name);
+                getImage('FRONT - ' + name);
             }
         });
     })
@@ -472,6 +475,7 @@ document.getElementById('invert').addEventListener('click', invertJumperPosition
 document.getElementById('exportSide').addEventListener('click', () => exportView('side'));
 document.getElementById('exportFront').addEventListener('click', () => exportView('front'));
 
+getImage('Terminal End Stop Clamp - Right');
 redrawCanvas();
     </script>
 </body>
