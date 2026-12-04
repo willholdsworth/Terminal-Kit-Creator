@@ -104,6 +104,7 @@ const jumpers = [];
 const initialOffsets = { x: 308, y: -114 }; 
 const subsequentOffsets = { x: 130, y: 51 }; 
 const endCapOffset = { x: 32, y: -90 }; 
+const endCapBreakOffset = { x: 49, y: 19 }; 
 const endStopClampRightOffset = { x: 135, y: 310 }; 
 const jumperOffsets = { 
     '2Pole': { 
@@ -150,7 +151,6 @@ fetch('https://api.github.com/repos/willholdsworth/Terminal-Kit-Creator/contents
         }
         data.forEach(file => {
             if (file.type === 'file' && 
-                !file.name.includes('Terminal End Cap') && 
                 !file.name.includes('Terminal End Stop Clamp - Left') && 
                 !file.name.includes('Terminal End Stop Clamp - Right')) {
                 const img = document.createElement('img');
@@ -165,6 +165,10 @@ fetch('https://api.github.com/repos/willholdsworth/Terminal-Kit-Creator/contents
     .catch(error => console.error('Error fetching images:', error));
 
 function addImageToCanvas(src) {
+    if (src.includes("Terminal%20End%20Cap.png")) {
+        addEndCapBreak();
+        return;
+    }
     undoStack.push(cloneState(imagesOnCanvas, endCapAdded, endStopClampRightAdded, firstDINAdded, firstDINPosition, jumpers));
     redoStack.length = 0;
     const tempImg = new Image();
@@ -178,6 +182,7 @@ function addImageToCanvas(src) {
             !image.img.src.includes("Terminal%20End%20Stop%20Clamp%20-%20Right.png") &&
             !image.img.src.includes("Pole%20Jumper.png")
         ).length;
+        const endCapBreaks = imagesOnCanvas.filter(image => image.isBreak);
 
         if (src.includes("2%20Pole%20Jumper.png") || src.includes("4%20Pole%20Jumper.png")) {
             const is2Pole = src.includes("2%20Pole%20Jumper.png");
@@ -190,15 +195,21 @@ function addImageToCanvas(src) {
             const jumperType = is2Pole ? '2Pole' : '4Pole';
             const terminalSpan = is2Pole ? 2 : 4;
             const lastDINIndex = dinCount - 1;
+            const firstDINIndex = lastDINIndex - terminalSpan + 1;
+            if (endCapBreaks.some(endCap => endCap.after >= firstDINIndex && endCap.after < lastDINIndex)) {
+                alert(`A ${is2Pole ? '2' : '4'} Pole Jumper cannot span an End Cap.`);
+                return;
+            }
+            const breaksBefore = endCapBreaks.filter(endCap => endCap.after < firstDINIndex).length;
             const startTerminal = imagesOnCanvas.find(image => 
                 !image.img.src.includes("Terminal%20End%20Cap.png") && 
                 !image.img.src.includes("Terminal%20End%20Stop%20Clamp%20-%20Right.png") &&
                 !image.img.src.includes("Pole%20Jumper.png")
             );
 
-            baseX = startTerminal.x + subsequentOffsets.x * (lastDINIndex - terminalSpan + 1);
-            baseY = startTerminal.y + subsequentOffsets.y * (lastDINIndex - terminalSpan + 1);
-            slots = Array.from({ length: terminalSpan }, (_, i) => lastDINIndex - terminalSpan + 1 + i);
+            baseX = startTerminal.x + subsequentOffsets.x * firstDINIndex + endCapBreakOffset.x * breaksBefore;
+            baseY = startTerminal.y + subsequentOffsets.y * firstDINIndex + endCapBreakOffset.y * breaksBefore;
+            slots = Array.from({ length: terminalSpan }, (_, i) => firstDINIndex + i);
 
             x = baseX + jumperOffsets[jumperType][position].x;
             y = baseY + jumperOffsets[jumperType][position].y;
@@ -215,7 +226,8 @@ function addImageToCanvas(src) {
                 baseY, 
                 type: jumperType,
                 slots,
-                position
+                position,
+                section: breaksBefore
             };
 
             if (checkOverlap(newJumper)) {
@@ -242,6 +254,8 @@ function addImageToCanvas(src) {
                 firstDINPosition = { x, y };
                 firstDINAdded = true;
             }
+            x += endCapBreakOffset.x * endCapBreaks.length;
+            y += endCapBreakOffset.y * endCapBreaks.length;
             zIndex = src.includes("Terminal%20End%20Stop%20Clamp%20-%20Left.png") ? 1 : 2;
 
             if (endCapAdded) repositionEndCap(x, y);
@@ -250,7 +264,7 @@ function addImageToCanvas(src) {
             if (endStopClampRightAdded) repositionEndStopClampRight(x, y);
             else { addEndStopClampRight(x, y); endStopClampRightAdded = true; }
 
-            imagesOnCanvas.push({ img: tempImg, x, y, width: tempImg.width, height: tempImg.height, zIndex });
+            imagesOnCanvas.push({ img: tempImg, x, y, width: tempImg.width, height: tempImg.height, zIndex, section: endCapBreaks.length });
         }
 
         redrawCanvas();
@@ -296,6 +310,32 @@ function invertJumperPosition() {
     redrawCanvas();
 }
 
+function countEndCapBreaks() {
+    return imagesOnCanvas.filter(image => image.isBreak).length;
+}
+
+function addEndCapBreak() {
+    if (!firstDINAdded) {
+        alert('Add a terminal before placing an End Cap.');
+        return;
+    }
+    const endCap = imagesOnCanvas.find(image => image.img.src.includes("Terminal%20End%20Cap.png") && !image.isBreak);
+    if (!endCap) return;
+
+    undoStack.push(cloneState(imagesOnCanvas, endCapAdded, endStopClampRightAdded, firstDINAdded, firstDINPosition, jumpers));
+    redoStack.length = 0;
+
+    endCap.isBreak = true;
+    endCap.after = imagesOnCanvas.filter(image => 
+        !image.img.src.includes("Terminal%20End%20Cap.png") && 
+        !image.img.src.includes("Terminal%20End%20Stop%20Clamp%20-%20Right.png") &&
+        !image.img.src.includes("Pole%20Jumper.png")
+    ).length - 1;
+    endCapAdded = false;
+
+    redrawCanvas();
+}
+
 function addEndCap(lastDINX, lastDINY) {
     const endCapSrc = "https://raw.githubusercontent.com/willholdsworth/Terminal-Kit-Creator/main/IMAGES/Terminal%20End%20Cap.png";
     const endCapImg = new Image();
@@ -304,7 +344,7 @@ function addEndCap(lastDINX, lastDINY) {
     endCapImg.onload = () => {
         const x = lastDINX + endCapOffset.x;
         const y = lastDINY + endCapOffset.y;
-        imagesOnCanvas.push({ img: endCapImg, x, y, width: endCapImg.width, height: endCapImg.height, zIndex: 5 });
+        imagesOnCanvas.push({ img: endCapImg, x, y, width: endCapImg.width, height: endCapImg.height, zIndex: 5, section: countEndCapBreaks() });
         redrawCanvas();
     };
 }
@@ -312,10 +352,11 @@ function addEndCap(lastDINX, lastDINY) {
 function repositionEndCap(lastDINX, lastDINY) {
     const x = lastDINX + endCapOffset.x;
     const y = lastDINY + endCapOffset.y;
-    const endCapIndex = imagesOnCanvas.findIndex(image => image.img.src.includes("Terminal%20End%20Cap.png"));
+    const endCapIndex = imagesOnCanvas.findIndex(image => image.img.src.includes("Terminal%20End%20Cap.png") && !image.isBreak);
     if (endCapIndex !== -1) {
         imagesOnCanvas[endCapIndex].x = x;
         imagesOnCanvas[endCapIndex].y = y;
+        imagesOnCanvas[endCapIndex].section = countEndCapBreaks();
         redrawCanvas();
     }
 }
@@ -328,7 +369,7 @@ function addEndStopClampRight(lastDINX, lastDINY) {
     endCapImg.onload = () => {
         const x = lastDINX + endCapOffset.x + endStopClampRightOffset.x;
         const y = lastDINY + endCapOffset.y + endStopClampRightOffset.y;
-        imagesOnCanvas.push({ img: endCapImg, x, y, width: endCapImg.width, height: endCapImg.height, zIndex: 6 });
+        imagesOnCanvas.push({ img: endCapImg, x, y, width: endCapImg.width, height: endCapImg.height, zIndex: 6, section: countEndCapBreaks() });
         redrawCanvas();
     };
 }
@@ -340,6 +381,7 @@ function repositionEndStopClampRight(lastDINX, lastDINY) {
     if (endStopClampRightIndex !== -1) {
         imagesOnCanvas[endStopClampRightIndex].x = x;
         imagesOnCanvas[endStopClampRightIndex].y = y;
+        imagesOnCanvas[endStopClampRightIndex].section = countEndCapBreaks();
         redrawCanvas();
     }
 }
@@ -364,7 +406,7 @@ function redrawCanvas() {
     const centerX = (canvas.width - boxWidth * scaleFactor) / 2;
     const centerY = (canvas.height - boxHeight * scaleFactor) / 2;
 
-    imagesOnCanvas.sort((a, b) => a.zIndex - b.zIndex).forEach(({ img, x, y, width, height }) => {
+    imagesOnCanvas.sort((a, b) => (a.section || 0) - (b.section || 0) || a.zIndex - b.zIndex).forEach(({ img, x, y, width, height }) => {
         const scaledX = centerX + (x - boundingBox.left) * scaleFactor;
         const scaledY = centerY + (y - boundingBox.top) * scaleFactor;
         const scaledWidth = width * scaleFactor;
