@@ -29,11 +29,22 @@
             object-fit: contain;
         }
 
+        .view-container {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+            width: 90%;
+            margin-bottom: 20px;
+        }
+
         .canvas-container {
+            flex: 1 1 320px;
             max-width: 680px;
-            position: relative;
-            padding-left: 10%;
-            padding-right: 10%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
             padding-top: 5px;
             padding-bottom: 5px;
         }
@@ -42,6 +53,7 @@
             width: 100%;
             height: auto;
             border: 1px solid #000;
+            box-sizing: border-box;
         }
 
         .button-container {
@@ -87,21 +99,27 @@
     <div class="image-container">
     </div>
     <div class="button-container">
-        <button id="view">View: Side 🔄</button>
         <button id="invert">Invert Jumper Position 🔀</button>
         <button id="undo">⏪ UNDO</button>
         <button id="redo">REDO ⏩</button>
-        <button id="export">Export as PNG 📥</button>
     </div>
-    <div class="canvas-container">
-        <canvas id="canvas" width="1000" height="1000"></canvas>
+    <div class="view-container">
+        <div class="canvas-container">
+            <canvas id="sideCanvas" width="1000" height="1000"></canvas>
+            <button id="exportSide">Download Side View 📥</button>
+        </div>
+        <div class="canvas-container">
+            <canvas id="frontCanvas" width="1000" height="1000"></canvas>
+            <button id="exportFront">Download Front View 📥</button>
+        </div>
     </div>
     <script>
 const imageBase = 'https://raw.githubusercontent.com/willholdsworth/Terminal-Kit-Creator/main/IMAGES/';
 const imageContainer = document.querySelector('.image-container');
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
-const viewButton = document.getElementById('view');
+const views = {
+    side: { canvas: document.getElementById('sideCanvas'), maxWidth: 1, maxHeight: 1 },
+    front: { canvas: document.getElementById('frontCanvas'), maxWidth: 0.8, maxHeight: 0.5 }
+};
 const undoStack = [];
 const redoStack = [];
 const imageCache = {};
@@ -121,24 +139,24 @@ const jumperOffsets = {
     } 
 };
 const frontOffsets = {
-    terminalWidth: 300,
-    endCapWidth: 124,
+    terminalWidth: 298,
+    endCapWidth: 120,
     endCapY: 12,
-    clampWidth: 398,
+    clampWidth: 395,
+    clampOverlap: 3,
     clampY: 172,
     jumpers: {
         '2Pole': {
-            position1: { x: 78, y: 1186 },
-            position2: { x: 78, y: 1376 }
+            position1: { x: 77, y: 1186 },
+            position2: { x: 77, y: 1376 }
         },
         '4Pole': {
-            position1: { x: 94, y: 1188 },
-            position2: { x: 94, y: 1378 }
+            position1: { x: 91, y: 1188 },
+            position2: { x: 91, y: 1378 }
         }
     }
 };
 
-let view = 'side';
 let kit = { items: [], jumpers: [] };
 
 function getImage(name) {
@@ -355,7 +373,7 @@ function layoutFront() {
     if (terminalPositions.length > 0) {
         parts.push({ name: 'FRONT - Terminal End Cap', x, y: frontOffsets.endCapY, zIndex: 1 });
         x += frontOffsets.endCapWidth;
-        parts.push({ name: 'FRONT - Terminal End Stop Clamp', x, y: frontOffsets.clampY, zIndex: 0, flip: true });
+        parts.push({ name: 'FRONT - Terminal End Stop Clamp', x: x - frontOffsets.clampOverlap, y: frontOffsets.clampY, zIndex: 0, flip: true });
     }
 
     kit.jumpers.forEach(jumper => {
@@ -373,6 +391,13 @@ function layoutFront() {
 }
 
 function redrawCanvas() {
+    drawView('side');
+    drawView('front');
+}
+
+function drawView(view) {
+    const { canvas, maxWidth, maxHeight } = views[view];
+    const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height); 
     const parts = (view === 'front' ? layoutFront() : layoutSide())
         .map(part => ({ ...part, img: getImage(part.name) }))
@@ -394,16 +419,18 @@ function redrawCanvas() {
     const boxWidth = boundingBox.right - boundingBox.left;
     const boxHeight = boundingBox.bottom - boundingBox.top;
 
-    const scaleFactor = Math.min(canvas.width / boxWidth, canvas.height / boxHeight) * (view === 'front' ? 0.8 : 1);
+    const scaleFactor = Math.min(canvas.width * maxWidth / boxWidth, canvas.height * maxHeight / boxHeight);
 
     const centerX = (canvas.width - boxWidth * scaleFactor) / 2;
     const centerY = (canvas.height - boxHeight * scaleFactor) / 2;
 
+    const snap = view === 'front' ? Math.round : value => value;
+
     parts.sort((a, b) => (a.section || 0) - (b.section || 0) || a.zIndex - b.zIndex).forEach(({ img, x, y, width, height, flip }) => {
-        const scaledX = centerX + (x - boundingBox.left) * scaleFactor;
-        const scaledY = centerY + (y - boundingBox.top) * scaleFactor;
-        const scaledWidth = width * scaleFactor;
-        const scaledHeight = height * scaleFactor;
+        const scaledX = snap(centerX + (x - boundingBox.left) * scaleFactor);
+        const scaledY = snap(centerY + (y - boundingBox.top) * scaleFactor);
+        const scaledWidth = snap(centerX + (x + width - boundingBox.left) * scaleFactor) - scaledX;
+        const scaledHeight = snap(centerY + (y + height - boundingBox.top) * scaleFactor) - scaledY;
         if (flip) {
             ctx.save();
             ctx.translate(scaledX + scaledWidth, scaledY);
@@ -432,23 +459,18 @@ function redo() {
     }
 }
 
-function toggleView() {
-    view = view === 'side' ? 'front' : 'side';
-    viewButton.textContent = view === 'side' ? 'View: Side 🔄' : 'View: Front 🔄';
-    redrawCanvas();
+function exportView(view) {
+    const link = document.createElement('a');
+    link.download = `terminal-kit-${view}.png`;
+    link.href = views[view].canvas.toDataURL();
+    link.click();
 }
 
 document.getElementById('undo').addEventListener('click', undo);
 document.getElementById('redo').addEventListener('click', redo);
 document.getElementById('invert').addEventListener('click', invertJumperPosition);
-viewButton.addEventListener('click', toggleView);
-
-document.getElementById('export').addEventListener('click', () => {
-    const link = document.createElement('a');
-    link.download = `terminal-kit-${view}.png`;
-    link.href = canvas.toDataURL();
-    link.click();
-});
+document.getElementById('exportSide').addEventListener('click', () => exportView('side'));
+document.getElementById('exportFront').addEventListener('click', () => exportView('front'));
 
 redrawCanvas();
     </script>
