@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Terminal Kit Creator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400&display=swap" rel="stylesheet">
     <style>
         body {
             display: flex;
@@ -47,6 +50,13 @@
             gap: 10px;
             padding-top: 5px;
             padding-bottom: 5px;
+        }
+
+        .canvas-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
         }
 
         canvas {
@@ -106,11 +116,16 @@
     <div class="view-container">
         <div class="canvas-container">
             <canvas id="sideCanvas" width="1000" height="1000"></canvas>
-            <button id="exportSide">Download Side View 📥</button>
+            <div class="canvas-buttons">
+                <button id="exportSide">Download Side View 📥</button>
+            </div>
         </div>
         <div class="canvas-container">
             <canvas id="frontCanvas" width="1000" height="1000"></canvas>
-            <button id="exportFront">Download Front View 📥</button>
+            <div class="canvas-buttons">
+                <button id="toggleWidth">Show Width 📏</button>
+                <button id="exportFront">Download Front View 📥</button>
+            </div>
         </div>
     </div>
     <script>
@@ -138,6 +153,9 @@ const jumperOffsets = {
         position2: { x: 254, y: -390 } 
     } 
 };
+const widthsInHundredthsOfMm = { terminal: 525, endCap: 216, clamp: 1000 };
+const modWidthInHundredthsOfMm = 1800;
+const dimensionFont = '400 28px "Open Sans", sans-serif';
 const frontOffsets = {
     terminalWidth: 298,
     endCapWidth: 120,
@@ -158,6 +176,7 @@ const frontOffsets = {
 };
 
 let kit = { items: [], jumpers: [] };
+let showWidth = false;
 
 function getImage(name) {
     if (!imageCache[name]) {
@@ -444,6 +463,70 @@ function drawView(view) {
             ctx.drawImage(img, scaledX, scaledY, scaledWidth, scaledHeight);
         }
     });
+
+    if (view === 'front' && showWidth && countTerminals() > 0) {
+        drawWidthDimensions(ctx, {
+            left: Math.round(centerX),
+            right: Math.round(centerX + boxWidth * scaleFactor),
+            top: Math.round(centerY),
+            bottom: Math.round(centerY + boxHeight * scaleFactor)
+        });
+    }
+}
+
+function getTotalWidth() {
+    const terminals = countTerminals();
+    const endCaps = kit.items.length - terminals + 1;
+    return terminals * widthsInHundredthsOfMm.terminal + endCaps * widthsInHundredthsOfMm.endCap + 2 * widthsInHundredthsOfMm.clamp;
+}
+
+function drawDimensionLine(ctx, left, right, edge, direction, label) {
+    const gap = 16;
+    const offset = 64;
+    const overshoot = 12;
+    const arrowLength = 16;
+    const arrowHalfWidth = 5;
+    const lineY = edge + direction * offset;
+
+    ctx.beginPath();
+    [left, right].forEach(x => {
+        ctx.moveTo(x, edge + direction * gap);
+        ctx.lineTo(x, lineY + direction * overshoot);
+    });
+    ctx.moveTo(left, lineY);
+    ctx.lineTo(right, lineY);
+    ctx.stroke();
+
+    [[left, 1], [right, -1]].forEach(([x, side]) => {
+        ctx.beginPath();
+        ctx.moveTo(x, lineY);
+        ctx.lineTo(x + side * arrowLength, lineY - arrowHalfWidth);
+        ctx.lineTo(x + side * arrowLength, lineY + arrowHalfWidth);
+        ctx.closePath();
+        ctx.fill();
+    });
+
+    ctx.textBaseline = direction > 0 ? 'top' : 'bottom';
+    ctx.fillText(label, (left + right) / 2, lineY + direction * 14);
+}
+
+function drawWidthDimensions(ctx, box) {
+    const totalWidth = getTotalWidth();
+    ctx.save();
+    ctx.strokeStyle = 'black';
+    ctx.fillStyle = 'black';
+    ctx.lineWidth = 2;
+    ctx.font = dimensionFont;
+    ctx.textAlign = 'center';
+    drawDimensionLine(ctx, box.left + 1, box.right - 1, box.top, -1, `${Math.ceil(totalWidth / modWidthInHundredthsOfMm)} MOD`);
+    drawDimensionLine(ctx, box.left + 1, box.right - 1, box.bottom, 1, `${(totalWidth / 100).toFixed(2)} mm`);
+    ctx.restore();
+}
+
+function toggleWidth() {
+    showWidth = !showWidth;
+    document.getElementById('toggleWidth').textContent = showWidth ? 'Hide Width 📏' : 'Show Width 📏';
+    redrawCanvas();
 }
 
 function undo() {
@@ -474,6 +557,9 @@ document.getElementById('redo').addEventListener('click', redo);
 document.getElementById('invert').addEventListener('click', invertJumperPosition);
 document.getElementById('exportSide').addEventListener('click', () => exportView('side'));
 document.getElementById('exportFront').addEventListener('click', () => exportView('front'));
+document.getElementById('toggleWidth').addEventListener('click', toggleWidth);
+
+if (document.fonts) document.fonts.load(dimensionFont).then(redrawCanvas);
 
 getImage('Terminal End Stop Clamp - Right');
 redrawCanvas();
