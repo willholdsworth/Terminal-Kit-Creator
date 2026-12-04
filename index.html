@@ -149,6 +149,8 @@ fetch('https://api.github.com/repos/willholdsworth/Terminal-Kit-Creator/contents
             console.error('Expected an array but got:', data);
             return;
         }
+        const paletteRank = name => name.includes('Pole Jumper') ? 0 : name.includes('Terminal End Cap') ? 1 : 2;
+        data.sort((a, b) => paletteRank(a.name) - paletteRank(b.name));
         data.forEach(file => {
             if (file.type === 'file' && 
                 !file.name.includes('Terminal End Stop Clamp - Left') && 
@@ -320,18 +322,24 @@ function addEndCapBreak() {
         return;
     }
     const endCap = imagesOnCanvas.find(image => image.img.src.includes("Terminal%20End%20Cap.png") && !image.isBreak);
-    if (!endCap) return;
+    const endStopClampRight = imagesOnCanvas.find(image => image.img.src.includes("Terminal%20End%20Stop%20Clamp%20-%20Right.png"));
+    if (!endCap || !endStopClampRight) return;
 
     undoStack.push(cloneState(imagesOnCanvas, endCapAdded, endStopClampRightAdded, firstDINAdded, firstDINPosition, jumpers));
     redoStack.length = 0;
 
-    endCap.isBreak = true;
-    endCap.after = imagesOnCanvas.filter(image => 
+    const after = imagesOnCanvas.filter(image => 
         !image.img.src.includes("Terminal%20End%20Cap.png") && 
         !image.img.src.includes("Terminal%20End%20Stop%20Clamp%20-%20Right.png") &&
         !image.img.src.includes("Pole%20Jumper.png")
     ).length - 1;
-    endCapAdded = false;
+    imagesOnCanvas.push({ ...endCap, isBreak: true, after });
+
+    [endCap, endStopClampRight].forEach(image => {
+        image.x += endCapBreakOffset.x;
+        image.y += endCapBreakOffset.y;
+        image.section = countEndCapBreaks();
+    });
 
     redrawCanvas();
 }
